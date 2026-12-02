@@ -256,3 +256,17 @@ Issue #144 is complete when:
     - `npm audit --audit-level=moderate` PASS, 0 vulnerabilities.
     - `npm run deps:check-eslint10 -- --json` PASS: latest ESLint `10.11.0`, plugin/parser `8.71.0`, peer range `^8.57.0 || ^9.0.0 || ^10.0.0`; watchdog retained without changing the installed toolchain.
   - TypeScript 6, lint-staged 17, commitlint 21, openapi-typescript-codegen 0.31, and other major upgrade deferrals remain unchanged; outdated versions remain inventory.
+- 2026-12-03 (maintenance security lock checkpoint):
+  - Updated three lockfile entries within existing dependency ranges with
+    `npm update ws ip-address cross-spawn --package-lock-only --ignore-scripts`.
+  - `ws` moved from `8.21.0` to `8.23.1` (GHSA-37g9-w4hg-h9qr, high),
+    `ip-address` from `10.7.2` to `10.7.7` (GHSA-rxp7-6hxx-x8q5, moderate),
+    and `cross-spawn` from `7.0.6` to `7.1.2` (GHSA-ghv9-86vm-4v8m, critical).
+  - With Node `v24.13.0` and npm `11.6.2`, a fresh `npm ci` passed.
+    `npm audit --omit=dev --audit-level=high --json` went from two findings to zero.
+    `npm audit --audit-level=high --json` went from 21 findings to 18 moderate
+    development findings associated with `fast-uri`, `glob`, and `minimatch`.
+    Both audits passed at the high threshold after the update.
+  - The ESLint 10 watchdog confirmed compatibility with current registry peer
+    ranges. Keep the remaining development findings in a separate tooling review
+    and continue treating `npm outdated` as inventory.
