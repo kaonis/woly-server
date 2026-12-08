@@ -2,9 +2,14 @@
 
 Record weekly decisions for manual-first budget-mode CI.
 
-Approved automation exceptions are the low-cost CNC sync policy check on pull
-requests and the scheduled dependency health watchdog. Other heavy gates remain
-local-first before merge.
+Approved automation includes the low-cost CNC sync policy check on pull requests,
+the scheduled dependency health watchdog, and `ci.yml` for pushes to `master`
+and pull requests targeting `master` (PR #459). Heavy gates remain local-first
+before merge.
+
+The run audit classifies automation by workflow name and event, with a branch
+check for `CI` pushes. It uses the PR's source branch in its report. The workflow
+configuration defines the PR base filters and runner routing.
 
 ## Template
 
@@ -279,3 +284,13 @@ Period reviewed: latest 50 workflow runs, sampled from 2026-08-21 onward
 - Budget and throughput assessment: The latest 50 sampled runs were all allowlisted: 44 `CNC Sync Policy` pull request runs and 6 scheduled `Dependency Health` runs. This bounded sample does not cover the full period since July. Generated client build caching is disabled because spec generation reads sibling app sources outside its package cache inputs.
 - Decision: Continue manual-first budget mode
 - Follow-up actions: Configure `master` branch protection to require the `CNC Sync Policy / policy-check` status check; branch protection remains absent.
+
+Date: 2026-12-08
+Reviewer: Codex maintenance review loop
+Period reviewed: latest 50 workflow runs as of 2026-12-08T10:51:53Z, sampled from 2026-11-25 onward
+
+- Unexpected automatic workflow runs observed: No in the sampled runs after aligning the audit with PR #459.
+- Local gate policy followed: Yes. The audit helper tests and workflow policy check passed locally.
+- Budget and throughput assessment: The stale allowlist flagged 19 approved `CI` runs. The corrected audit counted 18 `CI` pull request runs, one `CI` push to `master`, 29 `CNC Sync Policy` pull request runs, and two scheduled `Dependency Health` runs.
+- Decision: Continue manual-first budget mode with the existing automated `CI` runs.
+- Follow-up actions: Keep the audit allowlist in sync with approved workflow trigger changes.

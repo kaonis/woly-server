@@ -16,6 +16,17 @@ const ALLOWLISTED_NON_MANUAL_RUNS = [
     rationale:
       'Required low-cost weekly dependency checkpoint automation.',
   },
+  {
+    event: 'pull_request',
+    workflowName: 'CI',
+    rationale: 'Approved CI validation for pull requests targeting master.',
+  },
+  {
+    event: 'push',
+    workflowName: 'CI',
+    headBranch: 'master',
+    rationale: 'Approved CI validation for pushes to master.',
+  },
 ];
 
 function parseArgs(argv) {
@@ -101,7 +112,10 @@ function fetchRuns(limit) {
 
 function isAllowlistedNonManualRun(run) {
   return ALLOWLISTED_NON_MANUAL_RUNS.some(
-    (rule) => run.event === rule.event && run.workflowName === rule.workflowName
+    (rule) =>
+      run.event === rule.event &&
+      run.workflowName === rule.workflowName &&
+      (rule.headBranch === undefined || run.headBranch === rule.headBranch),
   );
 }
 
@@ -149,10 +163,10 @@ function renderMarkdown(summary, limit) {
   const eventLines = Object.entries(summary.countsByEvent)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([event, count]) => `- \`${event}\`: ${count}`);
-  const allowlistLines = ALLOWLISTED_NON_MANUAL_RUNS.map(
-    (rule) =>
-      `  - \`${rule.event}\` for \`${rule.workflowName}\` (${rule.rationale})`
-  );
+  const allowlistLines = ALLOWLISTED_NON_MANUAL_RUNS.map((rule) => {
+    const branch = rule.headBranch ? ` on \`${rule.headBranch}\`` : '';
+    return `  - \`${rule.event}\` for \`${rule.workflowName}\`${branch} (${rule.rationale})`;
+  });
 
   const lines = [
     '## Manual CI Run Audit',
@@ -213,7 +227,7 @@ function printHelp() {
       '  --limit <n>             Number of latest runs to inspect (default: 50)',
       '  --since <iso-8601>      Only include runs created at/after this timestamp',
       '  --json                  Print machine-readable JSON summary',
-      '  --fail-on-unexpected    Exit non-zero when non-manual runs are detected',
+      '  --fail-on-unexpected    Exit non-zero when unexpected runs are detected',
       '  -h, --help              Show this help text',
       '',
     ].join('\n')
