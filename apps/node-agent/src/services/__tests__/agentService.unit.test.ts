@@ -1344,6 +1344,50 @@ describe('AgentService command handlers', () => {
     );
   });
 
+  it('reports the latest alias-only update and clears aliases when they are removed', async () => {
+    jest.useFakeTimers();
+    await service.start();
+
+    const host: Host = { ...sampleHost, lastSeen: new Date().toISOString() };
+    const firstAlias = 'AA:BB:CC:DD:EE:01';
+    const secondAlias = 'AA:BB:CC:DD:EE:02';
+    const hostWithAliases: Host = { ...host, secondaryMacs: [firstAlias, secondAlias] };
+    const hostUpdates = () =>
+      mockCncClient.send.mock.calls
+        .map(([message]) => message as { type: string })
+        .filter((message) => message.type === 'host-updated');
+
+    service.sendHostDiscovered(host);
+    service.sendHostUpdated({ ...host, secondaryMacs: [firstAlias] });
+    service.sendHostUpdated(hostWithAliases);
+    expect(hostUpdates()).toHaveLength(0);
+
+    jest.advanceTimersByTime(50);
+    expect(hostUpdates()).toEqual([
+      { type: 'host-updated', data: { nodeId: 'node-1', ...hostWithAliases } },
+    ]);
+
+    service.sendHostUpdated({
+      ...hostWithAliases,
+      secondaryMacs: [firstAlias, secondAlias],
+      lastSeen: new Date().toISOString(),
+    });
+    jest.advanceTimersByTime(50);
+    expect(hostUpdates()).toHaveLength(1);
+
+    service.sendHostUpdated(host);
+    jest.advanceTimersByTime(50);
+    expect(hostUpdates()).toHaveLength(2);
+    expect(hostUpdates()[1]).toEqual({
+      type: 'host-updated',
+      data: { nodeId: 'node-1', ...host },
+    });
+
+    service.sendHostUpdated({ ...host, secondaryMacs: [] });
+    jest.advanceTimersByTime(50);
+    expect(hostUpdates()).toHaveLength(2);
+  });
+
   it('suppresses host-updated events when only lastSeen changes', async () => {
     jest.useFakeTimers();
     await service.start();

@@ -615,6 +615,10 @@ export class AgentService extends EventEmitter {
       return true;
     }
 
+    if (JSON.stringify(previous.secondaryMacs ?? []) !== JSON.stringify(next.secondaryMacs ?? [])) {
+      return true;
+    }
+
     if (previous.ip !== next.ip) {
       return true;
     }
