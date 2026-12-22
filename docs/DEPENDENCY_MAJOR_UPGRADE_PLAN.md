@@ -270,3 +270,17 @@ Issue #144 is complete when:
   - The ESLint 10 watchdog confirmed compatibility with current registry peer
     ranges. Keep the remaining development findings in a separate tooling review
     and continue treating `npm outdated` as inventory.
+- 2026-12-22 (maintenance security lock checkpoint):
+  - Updated transitive `semver` within the existing dependency ranges to address
+    [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
+    The shared copy used by `node-abi` and development tooling moved from
+    `7.7.4` to `7.8.6`. The two development-only Babel copies moved from
+    `6.3.1` to `6.3.2`.
+  - Verified version, tarball, and integrity against the npm registry for each
+    patched release. `npm ls semver --all --package-lock-only` resolved all
+    consumers to the patched versions.
+  - The production audit went from one moderate finding to zero. The full audit
+    went from 19 to 18 moderate development findings. Both audits passed at the
+    high threshold before and after the update.
+  - The ESLint 10 watchdog reported current upstream compatibility. Renovate
+    PR #398 continues to track the ESLint upgrade.
