@@ -294,3 +294,12 @@ Period reviewed: latest 50 workflow runs as of 2026-12-08T10:51:53Z, sampled fro
 - Budget and throughput assessment: The stale allowlist flagged 19 approved `CI` runs. The corrected audit counted 18 `CI` pull request runs, one `CI` push to `master`, 29 `CNC Sync Policy` pull request runs, and two scheduled `Dependency Health` runs.
 - Decision: Continue manual-first budget mode with the existing automated `CI` runs.
 - Follow-up actions: Keep the audit allowlist in sync with approved workflow trigger changes.
+
+Date: 2026-12-22
+Reviewer: Codex maintenance review loop
+Period reviewed: latest 50 workflow runs as of 2026-12-22T10:52:23Z
+
+- Unexpected automatic workflow runs observed: No. `npm run ci:audit:manual -- --limit 50 --fail-on-unexpected` found 48 allowlisted automatic runs and two manual runs.
+- Local gate policy followed: `npm run ci:policy:check` passed for all eight workflows. A local `false | tee /dev/null` fixture returned 0 under implicit `bash -e` and 1 under explicit `bash` with `pipefail`. The explicit shell returned 0 for `true | tee /dev/null`.
+- Budget and throughput assessment: The dependency-health workflow keeps its existing schedule and manual trigger. No manual Actions run was dispatched for this change.
+- Decision: Set `shell: bash` on the dependency check step so its failed npm command reaches the dashboard outcome and final failure gate while preserving log capture. [GitHub Actions shell behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell)
