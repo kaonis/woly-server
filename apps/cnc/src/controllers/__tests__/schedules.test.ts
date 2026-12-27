@@ -248,6 +248,19 @@ describe('SchedulesController', () => {
     });
   });
 
+  it.each(['createHostSchedule', 'updateSchedule'] as const)('rejects unknown time zones in %s', async (method) => {
+    hostAggregator.getHostByFQN.mockResolvedValue({ name: 'office', mac: 'AA:BB:CC:DD:EE:FF' });
+    const req = createMockRequest({
+      params: { fqn: 'office@home', id: 'schedule-1' },
+      body: { scheduledTime: '2026-02-20T10:00:00.000Z', frequency: 'daily', timezone: 'Mars/Unknown' },
+    });
+    const res = createMockResponse();
+    await controller[method](req, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(mockedHostScheduleModel.create).not.toHaveBeenCalled();
+    expect(mockedHostScheduleModel.update).not.toHaveBeenCalled();
+  });
+
   describe('createHostSchedule', () => {
     it('returns 404 when host is not found', async () => {
       hostAggregator.getHostByFQN.mockResolvedValue(null);

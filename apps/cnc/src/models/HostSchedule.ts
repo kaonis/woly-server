@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import db from '../database/connection';
+import { computeNextTrigger } from '../utils/wakeScheduleTime';
 import type { HostWakeSchedule, ScheduleFrequency } from '../types';
 
 interface HostScheduleRow {
@@ -133,80 +134,6 @@ function mapRow(row: HostScheduleRow): HostWakeSchedule {
   };
 }
 
-function normalizeFrequency(raw: string): ScheduleFrequency {
-  return raw as ScheduleFrequency;
-}
-
-function computeNextTrigger(
-  scheduledTimeIso: string,
-  frequency: ScheduleFrequency,
-  enabled: boolean,
-  referenceNow: Date = new Date(),
-): string | null {
-  if (!enabled) return null;
-
-  const scheduledTime = new Date(scheduledTimeIso);
-  if (Number.isNaN(scheduledTime.getTime())) {
-    return null;
-  }
-
-  const now = referenceNow;
-
-  if (frequency === 'once') {
-    return scheduledTime > now ? scheduledTime.toISOString() : null;
-  }
-
-  const buildCandidate = (base: Date): Date => {
-    const candidate = new Date(base);
-    candidate.setUTCHours(
-      scheduledTime.getUTCHours(),
-      scheduledTime.getUTCMinutes(),
-      scheduledTime.getUTCSeconds(),
-      0,
-    );
-    return candidate;
-  };
-
-  const today = new Date(now);
-  today.setUTCHours(0, 0, 0, 0);
-
-  if (frequency === 'daily') {
-    const candidate = buildCandidate(today);
-    if (candidate <= now) {
-      candidate.setUTCDate(candidate.getUTCDate() + 1);
-    }
-    return candidate.toISOString();
-  }
-
-  if (frequency === 'weekly') {
-    const targetDay = scheduledTime.getUTCDay();
-    const candidate = buildCandidate(today);
-    const currentDay = candidate.getUTCDay();
-    let deltaDays = (targetDay - currentDay + 7) % 7;
-    if (deltaDays === 0 && candidate <= now) {
-      deltaDays = 7;
-    }
-    candidate.setUTCDate(candidate.getUTCDate() + deltaDays);
-    return candidate.toISOString();
-  }
-
-  const weekdaySet = frequency === 'weekdays'
-    ? new Set([1, 2, 3, 4, 5])
-    : new Set([0, 6]);
-
-  const candidate = buildCandidate(today);
-  for (let i = 0; i < 8; i += 1) {
-    const day = candidate.getUTCDay();
-    const isTargetDay = weekdaySet.has(day);
-    if (isTargetDay && candidate > now) {
-      return candidate.toISOString();
-    }
-    candidate.setUTCDate(candidate.getUTCDate() + 1);
-  }
-
-  return null;
-}
-
 async function ensureColumn(name: string, definition: string): Promise<void> {
   if (isSqlite) {
     const existing = await db.query(
@@ -318,8 +245,7 @@ export class HostScheduleModel {
     await this.ensureTable();
 
     const id = randomUUID();
-    const frequency = normalizeFrequency(input.frequency);
-    const nextTrigger = computeNextTrigger(input.scheduledTime, frequency, input.enabled);
+    const nextTrigger = computeNextTrigger(input);
 
     await db.query(
       `INSERT INTO host_wake_schedules
@@ -331,7 +257,7 @@ export class HostScheduleModel {
         input.hostName,
         input.hostMac,
         input.scheduledTime,
-        frequency,
+        input.frequency,
         isSqlite ? Number(input.enabled) : input.enabled,
         isSqlite ? Number(input.notifyOnWake) : input.notifyOnWake,
         input.timezone,
@@ -364,11 +290,7 @@ export class HostScheduleModel {
       timezone: updates.timezone ?? existing.timezone,
     };
 
-    const nextTrigger = computeNextTrigger(
-      nextValues.scheduledTime,
-      nextValues.frequency,
-      nextValues.enabled,
-    );
+    const nextTrigger = computeNextTrigger(nextValues);
 
     await db.query(
       `UPDATE host_wake_schedules
@@ -424,12 +346,7 @@ export class HostScheduleModel {
 
   static async completeOccurrence(schedule: DueSchedule, attemptedAt: string): Promise<boolean> {
     const recurring = schedule.frequency !== 'once';
-    const nextTrigger = computeNextTrigger(
-      schedule.scheduledTime,
-      schedule.frequency,
-      recurring,
-      new Date(attemptedAt),
-    );
+    const nextTrigger = recurring ? computeNextTrigger(schedule, new Date(attemptedAt)) : null;
     const result = await db.query(
       `UPDATE host_wake_schedules
        SET enabled = $2,

@@ -7,6 +7,7 @@ import { HostAggregator } from '../services/hostAggregator';
 import HostScheduleModel from '../models/HostSchedule';
 import { createJsonEtag, isIfNoneMatchSatisfied } from '../utils/httpCache';
 import logger from '../utils/logger';
+import { isScheduleTimezone } from '../utils/wakeScheduleTime';
 
 function parseEnabledQuery(value: unknown): boolean | undefined | null {
   if (value === undefined) {
@@ -296,6 +297,11 @@ export class SchedulesController {
         return;
       }
 
+      if (parseResult.data.timezone !== undefined && !isScheduleTimezone(parseResult.data.timezone)) {
+        res.status(400).json({ error: 'Bad Request', message: 'Invalid schedule timezone' });
+        return;
+      }
+
       const payload = parseResult.data;
       const created = await HostScheduleModel.create({
         hostFqn: fqn,
@@ -363,6 +369,11 @@ export class SchedulesController {
           message: 'Invalid request body',
           details: parseResult.error.issues,
         });
+        return;
+      }
+
+      if (parseResult.data.timezone !== undefined && !isScheduleTimezone(parseResult.data.timezone)) {
+        res.status(400).json({ error: 'Bad Request', message: 'Invalid schedule timezone' });
         return;
       }
 

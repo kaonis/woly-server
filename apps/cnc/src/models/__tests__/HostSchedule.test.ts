@@ -121,6 +121,55 @@ describe('HostScheduleModel', () => {
     expect(updated?.nextTrigger).toBe('2026-02-16T09:00:00.000Z');
   });
 
+  describe('local calendar recurrence', () => {
+    const athens = {
+      hostFqn: 'office@home',
+      hostName: 'office',
+      hostMac: '00:11:22:33:44:55',
+      scheduledTime: '2026-12-24T22:30:00.000Z', // Friday 00:30 in Athens
+      frequency: 'weekdays' as const,
+      enabled: true,
+      notifyOnWake: true,
+      timezone: 'Europe/Athens',
+    };
+
+    it('uses the local weekday near midnight on creation and editing', async () => {
+      jest.useFakeTimers({ now: Date.parse('2026-12-24T23:00:00Z') });
+      const schedule = await HostScheduleModel.create(athens);
+      expect(schedule.nextTrigger).toBe('2026-12-27T22:30:00.000Z'); // Monday
+      const weekends = await HostScheduleModel.update(schedule.id, { frequency: 'weekends' });
+      expect(weekends?.nextTrigger).toBe('2026-12-25T22:30:00.000Z'); // Saturday
+      const utc = await HostScheduleModel.update(schedule.id, { timezone: 'UTC' });
+      expect(utc?.nextTrigger).toBe('2026-12-26T22:30:00.000Z');
+    });
+
+    it.each([
+      ['2026-03-28T07:00:00.000Z', '2026-03-29T06:00:00.000Z'], // 09:00 across spring
+      ['2026-10-24T06:00:00.000Z', '2026-10-25T07:00:00.000Z'], // 09:00 across fall
+      ['2026-03-28T01:30:00.000Z', '2026-03-29T01:30:00.000Z'], // 03:30 gap -> 04:30
+      ['2026-10-24T00:30:00.000Z', '2026-10-25T00:30:00.000Z'], // first 03:30
+      ['2026-10-25T00:30:00.000Z', '2026-10-26T01:30:00.000Z'], // no second 03:30
+    ])('advances daily from %s to %s', async (scheduledTime, expected) => {
+      jest.useFakeTimers({ now: Date.parse(scheduledTime) - 60_000 });
+      const schedule = await HostScheduleModel.create({ ...athens, frequency: 'daily', scheduledTime });
+      expect(schedule.nextTrigger).toBe(scheduledTime);
+      const [due] = await HostScheduleModel.listDue(1, scheduledTime);
+      expect(await HostScheduleModel.claimDueOccurrence(due, scheduledTime)).toBe(true);
+      expect(await HostScheduleModel.completeOccurrence(due, scheduledTime)).toBe(true);
+      expect((await HostScheduleModel.findById(schedule.id))?.nextTrigger).toBe(expected);
+    });
+
+    it('retains the original instant for one-time wakes and local weekday for weekly wakes', async () => {
+      jest.useFakeTimers({ now: Date.parse('2026-03-27T08:00:00Z') });
+      const scheduledTime = '2026-03-28T07:00:00.000Z';
+      const once = await HostScheduleModel.create({ ...athens, scheduledTime, frequency: 'once' });
+      expect(once.nextTrigger).toBe(scheduledTime);
+      jest.setSystemTime(new Date(scheduledTime));
+      const weekly = await HostScheduleModel.update(once.id, { frequency: 'weekly' });
+      expect(weekly?.nextTrigger).toBe('2026-04-04T06:00:00.000Z');
+    });
+  });
+
   it('lists schedules by host FQN in reverse creation order and supports lookup by id', async () => {
     const first = await HostScheduleModel.create({
       hostFqn: 'rack@dc',
