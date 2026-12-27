@@ -36,7 +36,7 @@
   },
   "dependencies": {
     "@kaonis/woly-protocol": "*",
-    "axios": "^1.13.2",
+    "axios": "^1.23.0",
     "better-sqlite3": "^12.11.1",
     "cors": "^2.8.5",
     "dotenv": "^17.0.0",
