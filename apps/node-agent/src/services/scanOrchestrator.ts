@@ -55,6 +55,26 @@ class ScanOrchestrator {
     return left[1] === right[1];
   }
 
+  private async refreshReservedHosts(): Promise<number> {
+    let updated = 0;
+    for (const { mac, ip } of config.network.reservedHosts ?? []) {
+      const host = await this.hostDb.getHostByMAC(mac);
+      // A secondary MAC or a different saved IP cannot confirm this reservation.
+      if (!host || host.mac !== mac || host.ip !== ip) continue;
+
+      const replied = await this.discovery.isHostAlive(ip).catch(() => false);
+      if (replied) {
+        if (this.hostDb.recordReservedHostReply(host)) updated++;
+      } else {
+        // Preserve the last sighting. The agent applies its normal stale threshold
+        // before reporting, so one missed ping cannot put a fresh host to sleep.
+        const current = await this.hostDb.getHost(host.name);
+        if (current?.mac === mac && current.ip === ip) this.hostDb.emit('host-updated', current);
+      }
+    }
+    return updated;
+  }
+
   async syncWithNetwork(): Promise<ScanSyncResult> {
     if (this.scanInProgress) {
       logger.info('Scan already in progress, skipping...');
@@ -72,15 +92,16 @@ class ScanOrchestrator {
       const discoveredHosts = await this.discovery.scanNetworkARP();
 
       if (discoveredHosts.length === 0) {
-        logger.info('No hosts discovered in network scan');
+        const updated = await this.refreshReservedHosts();
+        logger.info('Empty ARP scan', { reservedHostsUpdated: updated });
         const allHosts = await this.hostDb.getAllHosts();
         this.hostDb.emit('scan-complete', allHosts.length);
         return {
           success: true,
           discoveredHosts: 0,
-          updatedHosts: 0,
+          updatedHosts: updated,
           newHosts: 0,
-          awakeHosts: 0,
+          awakeHosts: updated,
           hostCount: allHosts.length,
         };
       }

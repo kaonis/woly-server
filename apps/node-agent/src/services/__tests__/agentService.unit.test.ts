@@ -1404,6 +1404,42 @@ describe('AgentService command handlers', () => {
     expect(hostUpdates()).toHaveLength(2);
   });
 
+  it('syncs fresh reserved host sightings even when only lastSeen changes', async () => {
+    jest.useFakeTimers();
+    await service.start();
+    const db = Object.assign(new EventEmitter(), { getAllHosts: jest.fn().mockResolvedValue([]) });
+    service.setHostDatabase(db as unknown as Parameters<typeof service.setHostDatabase>[0]);
+    service.sendHostDiscovered({ ...sampleHost, lastSeen: new Date(Date.now() - 5000).toISOString() });
+    const refreshed = { ...sampleHost, lastSeen: new Date().toISOString() };
+    db.emit('host-updated', refreshed, { syncLastSeen: true });
+    jest.advanceTimersByTime(50);
+    expect(mockCncClient.send).toHaveBeenCalledWith({
+      type: 'host-updated',
+      data: { nodeId: 'node-1', ...refreshed },
+    });
+  });
+
+  it('reports an unchanged missed reservation as asleep only once it becomes stale', async () => {
+    jest.useFakeTimers();
+    await service.start();
+    const db = Object.assign(new EventEmitter(), { getAllHosts: jest.fn().mockResolvedValue([]) });
+    service.setHostDatabase(db as unknown as Parameters<typeof service.setHostDatabase>[0]);
+    const host = { ...sampleHost, lastSeen: new Date().toISOString() };
+    service.sendHostDiscovered(host);
+    jest.advanceTimersByTime(30_000);
+    db.emit('host-updated', host);
+    jest.advanceTimersByTime(50);
+    expect(mockCncClient.send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'host-updated' }));
+    jest.advanceTimersByTime(30_000);
+    db.emit('host-updated', host);
+    jest.advanceTimersByTime(50);
+    expect(mockCncClient.send).toHaveBeenCalledWith({
+      type: 'host-updated',
+      data: { nodeId: 'node-1', ...host, status: 'asleep', pingResponsive: 0 },
+    });
+    expect(host.status).toBe('awake');
+  });
+
   it('suppresses host-updated events when only lastSeen changes', async () => {
     jest.useFakeTimers();
     await service.start();
