@@ -226,7 +226,7 @@ describe('SchedulesController', () => {
 
       await controller.listHostSchedules(req, res);
 
-      expect(mockedHostScheduleModel.listByHostFqn).toHaveBeenCalledWith('office@home');
+      expect(mockedHostScheduleModel.listByHostFqn).toHaveBeenCalledWith('office@home', 'AA:BB:CC:DD:EE:FF');
       expect(res.json).toHaveBeenCalledWith({
         schedules: [sampleSchedule()],
       });
@@ -246,6 +246,19 @@ describe('SchedulesController', () => {
         message: 'Failed to list host schedules',
       });
     });
+  });
+
+  it.each(['createHostSchedule', 'updateSchedule'] as const)('rejects unknown time zones in %s', async (method) => {
+    hostAggregator.getHostByFQN.mockResolvedValue({ name: 'office', mac: 'AA:BB:CC:DD:EE:FF' });
+    const req = createMockRequest({
+      params: { fqn: 'office@home', id: 'schedule-1' },
+      body: { scheduledTime: '2026-02-20T10:00:00.000Z', frequency: 'daily', timezone: 'Mars/Unknown' },
+    });
+    const res = createMockResponse();
+    await controller[method](req, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(mockedHostScheduleModel.create).not.toHaveBeenCalled();
+    expect(mockedHostScheduleModel.update).not.toHaveBeenCalled();
   });
 
   describe('createHostSchedule', () => {
@@ -288,7 +301,7 @@ describe('SchedulesController', () => {
     });
 
     it('creates a schedule with protocol defaults for optional fields', async () => {
-      hostAggregator.getHostByFQN.mockResolvedValue({ name: 'office', mac: 'AA:BB:CC:DD:EE:FF' });
+      hostAggregator.getHostByFQN.mockResolvedValue({ nodeId: 'node-1', name: 'office', mac: 'AA:BB:CC:DD:EE:FF' });
       mockedHostScheduleModel.create.mockResolvedValue(sampleSchedule());
       const req = createMockRequest({
         params: { fqn: 'office@home' },
@@ -303,6 +316,7 @@ describe('SchedulesController', () => {
 
       expect(mockedHostScheduleModel.create).toHaveBeenCalledWith({
         hostFqn: 'office@home',
+        nodeId: 'node-1',
         hostName: 'office',
         hostMac: 'AA:BB:CC:DD:EE:FF',
         scheduledTime: '2026-02-20T10:00:00.000Z',

@@ -7,6 +7,7 @@ import { HostAggregator } from '../services/hostAggregator';
 import HostScheduleModel from '../models/HostSchedule';
 import { createJsonEtag, isIfNoneMatchSatisfied } from '../utils/httpCache';
 import logger from '../utils/logger';
+import { isScheduleTimezone } from '../utils/wakeScheduleTime';
 
 function parseEnabledQuery(value: unknown): boolean | undefined | null {
   if (value === undefined) {
@@ -228,7 +229,7 @@ export class SchedulesController {
         return;
       }
 
-      const schedules = await HostScheduleModel.listByHostFqn(fqn);
+      const schedules = await HostScheduleModel.listByHostFqn(fqn, host.mac);
       res.json({ schedules });
     } catch (error) {
       logger.error('Failed to list host schedules', { fqn: req.params.fqn, error });
@@ -296,9 +297,15 @@ export class SchedulesController {
         return;
       }
 
+      if (parseResult.data.timezone !== undefined && !isScheduleTimezone(parseResult.data.timezone)) {
+        res.status(400).json({ error: 'Bad Request', message: 'Invalid schedule timezone' });
+        return;
+      }
+
       const payload = parseResult.data;
       const created = await HostScheduleModel.create({
         hostFqn: fqn,
+        nodeId: host.nodeId,
         hostName: host.name,
         hostMac: host.mac,
         scheduledTime: payload.scheduledTime,
@@ -362,6 +369,11 @@ export class SchedulesController {
           message: 'Invalid request body',
           details: parseResult.error.issues,
         });
+        return;
+      }
+
+      if (parseResult.data.timezone !== undefined && !isScheduleTimezone(parseResult.data.timezone)) {
+        res.status(400).json({ error: 'Bad Request', message: 'Invalid schedule timezone' });
         return;
       }
 
