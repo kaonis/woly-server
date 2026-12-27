@@ -27,12 +27,12 @@ describe('scheduled wakes with SQLite and mocked command dispatch', () => {
   let commandRouter: CommandRouter;
   const dispatch = jest.fn().mockResolvedValue({ success: true, commandId: 'wake-1' });
 
-  function discover(name: string, address: string, node = nodeId) {
+  function discover(name: string, address: string, node = nodeId, secondaryMacs: string[] = []) {
     return hosts.onHostDiscovered({
       nodeId: node,
       location: 'Home',
       host: {
-        name, mac: address, ip: '192.0.2.1', status: 'asleep',
+        name, mac: address, secondaryMacs, ip: '192.0.2.1', status: 'asleep',
         lastSeen: null, discovered: 1, pingResponsive: 1,
       },
     });
@@ -81,6 +81,34 @@ describe('scheduled wakes with SQLite and mocked command dispatch', () => {
     expect(dispatch).toHaveBeenCalledWith(nodeId, expect.objectContaining({
       type: 'wake', data: expect.objectContaining({ hostName, mac }),
     }), expect.anything());
+  });
+
+  it('follows a renamed host when its original primary MAC becomes a secondary MAC', async () => {
+    const promoted = '00:11:22:33:44:77';
+    await discover('PC', mac, nodeId, [promoted]);
+    const schedule = await HostScheduleModel.create(input);
+    await discover('PC-NEW', promoted, nodeId, [mac]);
+    await discover('PC', replacement);
+    await discover('PC', mac, 'node-2');
+
+    expect(await HostScheduleModel.findById(schedule.id)).toMatchObject({
+      hostFqn: 'PC-NEW@Home-node-1', hostMac: mac,
+    });
+    expect(await HostScheduleModel.listByHostFqn('PC-NEW@Home-node-1', promoted)).toHaveLength(1);
+    jest.setSystemTime(new Date(input.scheduledTime));
+    await processDueWakeSchedules({ commandRouter });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith(nodeId, expect.objectContaining({
+      type: 'wake', data: expect.objectContaining({ hostName: 'PC-NEW', mac: promoted }),
+    }), expect.anything());
+  });
+
+  it('refuses to dispatch when two hosts on the same node claim the saved MAC', async () => {
+    await HostScheduleModel.create(input);
+    await discover('Other', replacement, nodeId, [mac]);
+    jest.setSystemTime(new Date(input.scheduledTime));
+    await processDueWakeSchedules({ commandRouter });
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it('skips B deleted and C moved to 2039 while dispatching A', async () => {

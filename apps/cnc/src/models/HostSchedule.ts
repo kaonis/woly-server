@@ -84,13 +84,17 @@ const POSTGRES_CREATE_TABLE = `
 // A legacy schedule has no node_id. Compare the complete @location-node suffix
 // without trying to split hyphens in either location or node ID. Fail closed
 // when more than one host matches. Never fall back to a reused name.
+// HostStore serializes secondary MACs as normalized JSON strings. Search for
+// the quoted element, then recheck the parsed host at the routing boundary.
+const findSubstring = isSqlite ? 'instr' : 'strpos';
 const SELECT_SCHEDULES = `
   SELECT s.*, h.fully_qualified_name AS current_fqn, h.name AS current_name,
          h.node_id AS target_node_id
   FROM host_wake_schedules s
   LEFT JOIN aggregated_hosts h ON h.id = (
     SELECT MIN(candidate.id) FROM aggregated_hosts candidate
-    WHERE candidate.mac = s.host_mac
+    WHERE (candidate.mac = s.host_mac OR
+           ${findSubstring}(candidate.secondary_macs, '"' || upper(replace(s.host_mac, '-', ':')) || '"') > 0)
       AND (candidate.node_id = s.node_id OR (
         s.node_id IS NULL AND
         substr(candidate.fully_qualified_name, length(candidate.name) + 1)

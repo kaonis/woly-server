@@ -37,7 +37,10 @@ export const routeWakeCommand: RouteWakeCommand = async (
 
   const host = await context.hostAggregator.getHostByFQN(fqn);
   const expected = options?.expectedTarget;
-  if (expected && (host?.nodeId !== expected.nodeId || host?.mac !== expected.mac)) {
+  if (expected && (
+    host?.nodeId !== expected.nodeId ||
+    (host.mac !== expected.mac && !host.secondaryMacs?.includes(expected.mac.toUpperCase().replace(/-/g, ':')))
+  )) {
     throw new Error(`Scheduled wake target changed or disappeared: ${fqn}`);
   }
   if (!host) {
