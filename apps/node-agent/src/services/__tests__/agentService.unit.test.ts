@@ -186,6 +186,22 @@ describe('AgentService command handlers', () => {
     expect(snapshot.commands.byType.wake.failed).toBe(0);
   });
 
+  it('keeps the queued MAC when another host has taken the name', async () => {
+    hostDbMock.getHost.mockResolvedValueOnce({ ...sampleHost, mac: '00:11:22:33:44:55', wolPort: 7 });
+    hostDbMock.getHostByMAC.mockResolvedValueOnce({ ...sampleHost, name: 'renamed' });
+
+    await (service as unknown as {
+      handleWakeCommand: (command: unknown) => Promise<void>;
+    }).handleWakeCommand({
+      type: 'wake',
+      commandId: 'cmd-reused-name',
+      data: { hostName: sampleHost.name, mac: sampleHost.mac },
+    });
+
+    expect(wakeOnLan.wake).toHaveBeenCalledTimes(1);
+    expect(wakeOnLan.wake).toHaveBeenCalledWith(sampleHost.mac, { port: 9 }, expect.any(Function));
+  });
+
   it('honors explicit wolPort on wake command payload', async () => {
     hostDbMock.getHost.mockResolvedValueOnce(sampleHost);
 

@@ -1020,13 +1020,14 @@ export class AgentService extends EventEmitter {
         throw new NonRetryableCommandError('Host database not initialized');
       }
 
-      // Prefer hostname lookup, but fall back to MAC for stale/missing hostnames.
+      // Queued commands can outlive a rename. A recycled name must never
+      // override the command's MAC or supply the replacement host's port.
       let host = await this.hostDb.getHost(hostName);
-      if (!host) {
+      if (host?.mac !== mac) {
         host = await this.hostDb.getHostByMAC(mac);
       }
 
-      const targetMac = host?.mac ?? mac;
+      const targetMac = mac;
       if (!targetMac) {
         throw new NonRetryableCommandError(`Host ${hostName} not found`);
       }

@@ -71,6 +71,7 @@ export type ExecuteCommandOptions = {
 };
 
 export type WakeRouteOptions = {
+  expectedTarget?: { nodeId: string; mac: string };
   idempotencyKey?: string | null;
   correlationId?: string | null;
   wolPort?: number | null;

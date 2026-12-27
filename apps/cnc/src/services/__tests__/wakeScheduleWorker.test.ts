@@ -7,7 +7,8 @@ jest.mock('../../models/HostSchedule', () => ({
   __esModule: true,
   default: {
     listDue: jest.fn(),
-    recordExecutionAttempt: jest.fn(),
+    claimDueOccurrence: jest.fn(),
+    completeOccurrence: jest.fn(),
   },
 }));
 
@@ -45,7 +46,7 @@ describe('wakeScheduleWorker', () => {
 
     expect(processed).toBe(0);
     expect(commandRouter.routeWakeCommand).not.toHaveBeenCalled();
-    expect(mockedHostScheduleModel.recordExecutionAttempt).not.toHaveBeenCalled();
+    expect(mockedHostScheduleModel.claimDueOccurrence).not.toHaveBeenCalled();
   });
 
   it('routes due schedules and records execution attempts', async () => {
@@ -57,6 +58,8 @@ describe('wakeScheduleWorker', () => {
       {
         id: 'schedule-1',
         hostFqn: 'office@home',
+        targetNodeId: 'node-1',
+        revision: 0,
         hostName: 'office',
         hostMac: '00:11:22:33:44:55',
         scheduledTime: '2026-02-16T09:00:00.000Z',
@@ -70,6 +73,8 @@ describe('wakeScheduleWorker', () => {
       {
         id: 'schedule-2',
         hostFqn: 'lab@home',
+        targetNodeId: 'node-1',
+        revision: 0,
         hostName: 'lab',
         hostMac: 'AA:BB:CC:DD:EE:FF',
         scheduledTime: '2026-02-16T10:00:00.000Z',
@@ -81,14 +86,15 @@ describe('wakeScheduleWorker', () => {
         updatedAt: '2026-02-15T00:00:00.000Z',
       },
     ]);
-    mockedHostScheduleModel.recordExecutionAttempt.mockResolvedValue(null);
+    mockedHostScheduleModel.claimDueOccurrence.mockResolvedValue(true);
 
     const processed = await processDueWakeSchedules({ commandRouter, batchSize: 50 });
 
     expect(processed).toBe(2);
     expect(mockedHostScheduleModel.listDue).toHaveBeenCalledWith(50);
     expect(commandRouter.routeWakeCommand).toHaveBeenCalledTimes(2);
-    expect(mockedHostScheduleModel.recordExecutionAttempt).toHaveBeenCalledTimes(2);
+    expect(mockedHostScheduleModel.claimDueOccurrence).toHaveBeenCalledTimes(2);
+    expect(mockedHostScheduleModel.completeOccurrence).toHaveBeenCalledTimes(2);
     expect(mockedLogger.info).toHaveBeenCalledWith(
       'Wake schedule executed',
       expect.objectContaining({
@@ -107,6 +113,8 @@ describe('wakeScheduleWorker', () => {
       {
         id: 'schedule-1',
         hostFqn: 'office@home',
+        targetNodeId: 'node-1',
+        revision: 0,
         hostName: 'office',
         hostMac: '00:11:22:33:44:55',
         scheduledTime: '2026-02-16T09:00:00.000Z',
@@ -118,13 +126,13 @@ describe('wakeScheduleWorker', () => {
         updatedAt: '2026-02-15T00:00:00.000Z',
       },
     ]);
-    mockedHostScheduleModel.recordExecutionAttempt.mockResolvedValue(null);
+    mockedHostScheduleModel.claimDueOccurrence.mockResolvedValue(true);
 
     const processed = await processDueWakeSchedules({ commandRouter });
 
     expect(processed).toBe(1);
-    expect(mockedHostScheduleModel.recordExecutionAttempt).toHaveBeenCalledWith(
-      'schedule-1',
+    expect(mockedHostScheduleModel.completeOccurrence).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'schedule-1', revision: 0 }),
       expect.any(String),
     );
     expect(mockedLogger.warn).toHaveBeenCalledWith(
