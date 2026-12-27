@@ -625,6 +625,23 @@ class HostDatabase extends EventEmitter {
     });
   }
 
+  /** A reservation may have changed while the ping was in flight. */
+  recordReservedHostReply(host: Pick<Host, 'name' | 'mac' | 'ip'>): boolean {
+    const row = this.assertReady()
+      .prepare(
+        `UPDATE hosts
+         SET lastSeen = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+             discovered = 1, status = 'awake', pingResponsive = 1
+         WHERE name = ? AND mac = ? AND ip = ?
+         RETURNING ${HOST_SELECT_COLUMNS}`
+      )
+      .get(host.name, host.mac, host.ip) as Host | undefined;
+
+    if (!row) return false;
+    this.emit('host-updated', this.normalizeHostRow(row), { syncLastSeen: true });
+    return true;
+  }
+
   /**
    * Update host's last seen time, status, and mark as discovered
    * Throws error if host not found
