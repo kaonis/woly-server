@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import { parseReservedHosts } from './reservedHosts';
 
 // Load environment variables from .env file
 dotenv.config({
@@ -29,6 +30,7 @@ export const config = {
     // Use ping validation: if true, ping each discovered host to verify it's awake
     // If false (default), ARP discovery alone indicates host is awake
     usePingValidation: process.env.USE_PING_VALIDATION === 'true',
+    reservedHosts: parseReservedHosts(process.env.WOL_RESERVED_HOSTS),
   },
   cache: {
     macVendorTTL: parseInt(process.env.MAC_VENDOR_TTL || '86400000', 10), // 24 hours

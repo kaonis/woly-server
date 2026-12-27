@@ -179,8 +179,8 @@ export class AgentService extends EventEmitter {
       this.sendHostDiscovered(host);
     });
 
-    this.hostDb.on('host-updated', (host: Host) => {
-      this.sendHostUpdated(host);
+    this.hostDb.on('host-updated', (host: Host, options?: { syncLastSeen: boolean }) => {
+      this.sendHostUpdated(host, options?.syncLastSeen);
     });
 
     this.hostDb.on('host-removed', (hostName: string) => {
@@ -444,7 +444,7 @@ export class AgentService extends EventEmitter {
   /**
    * Send host-updated event to C&C
    */
-  public sendHostUpdated(host: Host): void {
+  public sendHostUpdated(host: Host, syncLastSeen = false): void {
     const normalizedHost = this.normalizeHostForReporting(host);
     const previousState =
       this.pendingHostUpdates.get(normalizedHost.name) ??
@@ -452,7 +452,7 @@ export class AgentService extends EventEmitter {
 
     this.hostCache.set(normalizedHost.name, normalizedHost);
 
-    if (previousState && !this.hasMeaningfulHostStateChange(previousState, normalizedHost)) {
+    if (!syncLastSeen && previousState && !this.hasMeaningfulHostStateChange(previousState, normalizedHost)) {
       return;
     }
 
