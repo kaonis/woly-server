@@ -83,6 +83,72 @@ describe('scheduled wakes with SQLite and mocked command dispatch', () => {
     }), expect.anything());
   });
 
+  it('skips B deleted and C moved to 2039 while dispatching A', async () => {
+    const a = await HostScheduleModel.create(input);
+    const b = await HostScheduleModel.create({ ...input, scheduledTime: '2026-03-10T09:01:00.000Z' });
+    const c = await HostScheduleModel.create({ ...input, scheduledTime: '2026-03-10T09:02:00.000Z' });
+    jest.setSystemTime(new Date('2026-03-10T09:03:00Z'));
+    const future = '2039-01-01T10:00:00.000Z';
+    dispatch.mockImplementationOnce(async () => {
+      await HostScheduleModel.delete(b.id);
+      await HostScheduleModel.update(c.id, { scheduledTime: future });
+      return { success: true };
+    });
+
+    expect(await processDueWakeSchedules({ commandRouter })).toBe(1);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch.mock.calls[0][2].correlationId).toContain(a.id);
+    expect(await HostScheduleModel.findById(a.id)).toMatchObject({ enabled: false });
+    expect(await HostScheduleModel.findById(b.id)).toBeNull();
+    expect(await HostScheduleModel.findById(c.id)).toMatchObject({ enabled: true, nextTrigger: future });
+  });
+
+  it('does not overwrite a new occurrence edited during its own dispatch', async () => {
+    const a = await HostScheduleModel.create(input);
+    jest.setSystemTime(new Date(input.scheduledTime));
+    const future = '2039-01-01T10:00:00.000Z';
+    dispatch.mockImplementationOnce(async () => {
+      await HostScheduleModel.update(a.id, { scheduledTime: future });
+      return { success: true };
+    });
+
+    await processDueWakeSchedules({ commandRouter });
+    expect(await HostScheduleModel.findById(a.id)).toMatchObject({ enabled: true, nextTrigger: future });
+  });
+
+  it('rejects a stale revision even when the trigger is identical and the clock has not ticked', async () => {
+    const a = await HostScheduleModel.create(input);
+    const [stale] = await HostScheduleModel.listDue(1, input.scheduledTime);
+    await HostScheduleModel.update(a.id, { notifyOnWake: false });
+    jest.setSystemTime(new Date(input.scheduledTime));
+    expect(await HostScheduleModel.claimDueOccurrence(stale)).toBe(false);
+    expect(await processDueWakeSchedules({ commandRouter })).toBe(1);
+  });
+
+  it('recovers abandoned claims and rejects a late completion from the old worker', async () => {
+    await HostScheduleModel.create(input);
+    jest.setSystemTime(new Date(input.scheduledTime));
+    const [first] = await HostScheduleModel.listDue();
+    expect(await HostScheduleModel.claimDueOccurrence(first)).toBe(true);
+    expect(await HostScheduleModel.listDue()).toHaveLength(0);
+    jest.advanceTimersByTime(60_001);
+    const [second] = await HostScheduleModel.listDue();
+    expect(await HostScheduleModel.claimDueOccurrence(second)).toBe(true);
+    expect(await HostScheduleModel.completeOccurrence(first, input.scheduledTime)).toBe(false);
+    expect(await HostScheduleModel.completeOccurrence(second, new Date().toISOString())).toBe(true);
+  });
+
+  it('allows only one worker to claim the occurrence', async () => {
+    await HostScheduleModel.create(input);
+    jest.setSystemTime(new Date(input.scheduledTime));
+    const results = await Promise.all([
+      processDueWakeSchedules({ commandRouter }),
+      processDueWakeSchedules({ commandRouter }),
+    ]);
+    expect(results.sort()).toEqual([0, 1]);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
   it('surfaces an unresolved original target and never dispatches to a replacement', async () => {
     await HostScheduleModel.create(input);
     await discover('PC', replacement);

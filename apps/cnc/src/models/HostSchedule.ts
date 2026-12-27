@@ -8,6 +8,7 @@ interface HostScheduleRow {
   current_fqn: string | null;
   current_name: string | null;
   target_node_id: string | null;
+  revision: number;
   host_name: string;
   host_mac: string;
   scheduled_time: string | Date;
@@ -223,6 +224,7 @@ async function ensureColumn(name: string, definition: string): Promise<void> {
 
 interface DueSchedule extends HostWakeSchedule {
   targetNodeId: string | null;
+  revision: number;
 }
 
 export class HostScheduleModel {
@@ -243,6 +245,8 @@ export class HostScheduleModel {
     const createTableStatement = isSqlite ? SQLITE_CREATE_TABLE : POSTGRES_CREATE_TABLE;
     await db.query(createTableStatement);
     await ensureColumn('node_id', 'TEXT');
+    await ensureColumn('revision', 'INTEGER NOT NULL DEFAULT 0');
+    await ensureColumn('claim_until', isSqlite ? 'DATETIME' : 'TIMESTAMP WITH TIME ZONE');
 
     for (const statement of CREATE_INDEXES) {
       await db.query(statement);
@@ -283,12 +287,17 @@ export class HostScheduleModel {
        WHERE ${enabledPredicate}
          AND next_trigger IS NOT NULL
          AND next_trigger <= $1
+         AND (claim_until IS NULL OR claim_until <= $1)
        ORDER BY next_trigger ASC
        LIMIT $2`,
       [nowIso, limit],
     );
 
-    return result.rows.map((row) => ({ ...mapRow(row), targetNodeId: row.target_node_id }));
+    return result.rows.map((row) => ({
+      ...mapRow(row),
+      targetNodeId: row.target_node_id,
+      revision: row.revision,
+    }));
   }
 
   static async findById(id: string): Promise<HostWakeSchedule | null> {
@@ -361,49 +370,28 @@ export class HostScheduleModel {
       nextValues.enabled,
     );
 
-    if (isSqlite) {
-      await db.query(
-        `UPDATE host_wake_schedules
-         SET scheduled_time = $2,
-             frequency = $3,
-             enabled = $4,
-             notify_on_wake = $5,
-             timezone = $6,
-             next_trigger = $7,
-             updated_at = CURRENT_TIMESTAMP
-         WHERE id = $1`,
-        [
-          id,
-          nextValues.scheduledTime,
-          nextValues.frequency,
-          nextValues.enabled ? 1 : 0,
-          nextValues.notifyOnWake ? 1 : 0,
-          nextValues.timezone,
-          nextTrigger,
-        ],
-      );
-    } else {
-      await db.query(
-        `UPDATE host_wake_schedules
-         SET scheduled_time = $2,
-             frequency = $3,
-             enabled = $4,
-             notify_on_wake = $5,
-             timezone = $6,
-             next_trigger = $7,
-             updated_at = NOW()
-         WHERE id = $1`,
-        [
-          id,
-          nextValues.scheduledTime,
-          nextValues.frequency,
-          nextValues.enabled,
-          nextValues.notifyOnWake,
-          nextValues.timezone,
-          nextTrigger,
-        ],
-      );
-    }
+    await db.query(
+      `UPDATE host_wake_schedules
+       SET scheduled_time = $2,
+           frequency = $3,
+           enabled = $4,
+           notify_on_wake = $5,
+           timezone = $6,
+           next_trigger = $7,
+           claim_until = NULL,
+           revision = revision + 1,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1`,
+      [
+        id,
+        nextValues.scheduledTime,
+        nextValues.frequency,
+        isSqlite ? Number(nextValues.enabled) : nextValues.enabled,
+        isSqlite ? Number(nextValues.notifyOnWake) : nextValues.notifyOnWake,
+        nextValues.timezone,
+        nextTrigger,
+      ],
+    );
 
     return this.findById(id);
   }
@@ -414,61 +402,54 @@ export class HostScheduleModel {
     return result.rowCount > 0;
   }
 
-  static async recordExecutionAttempt(
-    id: string,
-    executedAtIso = new Date().toISOString(),
-  ): Promise<HostWakeSchedule | null> {
+  // The incremented revision owns the claim. An edit or a worker recovering
+  // an abandoned lease invalidates the previous worker's completion.
+  static async claimDueOccurrence(
+    schedule: DueSchedule,
+    attemptedAt = new Date().toISOString(),
+    leaseMs = 60_000,
+  ): Promise<boolean> {
     await this.ensureTable();
+    const until = new Date(Date.parse(attemptedAt) + leaseMs).toISOString();
+    const result = await db.query(
+      `UPDATE host_wake_schedules
+       SET claim_until = $5, revision = revision + 1
+       WHERE id = $1 AND enabled = ${isSqlite ? '1' : 'true'}
+         AND next_trigger = $2 AND next_trigger <= $3 AND revision = $4
+         AND (claim_until IS NULL OR claim_until <= $3)`,
+      [schedule.id, schedule.nextTrigger, attemptedAt, schedule.revision, until],
+    );
+    return result.rowCount === 1;
+  }
 
-    const existing = await this.findById(id);
-    if (!existing) {
-      return null;
-    }
-
-    const shouldRemainEnabled = existing.enabled && existing.frequency !== 'once';
-    const referenceNow = new Date(executedAtIso);
-    const nextTrigger = shouldRemainEnabled
-      ? computeNextTrigger(
-        existing.scheduledTime,
-        existing.frequency,
-        true,
-        Number.isNaN(referenceNow.getTime()) ? new Date() : referenceNow,
-      )
-      : null;
-
-    if (isSqlite) {
-      await db.query(
-        `UPDATE host_wake_schedules
-         SET enabled = $2,
-             last_triggered = $3,
-             next_trigger = $4,
-             updated_at = CURRENT_TIMESTAMP
-         WHERE id = $1`,
-        [
-          id,
-          shouldRemainEnabled ? 1 : 0,
-          executedAtIso,
-          nextTrigger,
-        ],
-      );
-    } else {
-      await db.query(
-        `UPDATE host_wake_schedules
-         SET enabled = $2,
-             last_triggered = $3,
-             next_trigger = $4,
-             updated_at = NOW()
-         WHERE id = $1`,
-        [
-          id,
-          shouldRemainEnabled,
-          executedAtIso,
-          nextTrigger,
-        ],
-      );
-    }
-
-    return this.findById(id);
+  static async completeOccurrence(schedule: DueSchedule, attemptedAt: string): Promise<boolean> {
+    const recurring = schedule.frequency !== 'once';
+    const nextTrigger = computeNextTrigger(
+      schedule.scheduledTime,
+      schedule.frequency,
+      recurring,
+      new Date(attemptedAt),
+    );
+    const result = await db.query(
+      `UPDATE host_wake_schedules
+       SET enabled = $2,
+           last_triggered = $3,
+           next_trigger = $4,
+           claim_until = NULL,
+           revision = revision + 1,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1 AND enabled = ${isSqlite ? '1' : 'true'}
+         AND next_trigger = $5 AND claim_until IS NOT NULL AND revision = $6`,
+      [
+        schedule.id,
+        isSqlite ? Number(recurring) : recurring,
+        attemptedAt,
+        nextTrigger,
+        schedule.nextTrigger,
+        schedule.revision + 1,
+      ],
+    );
+    return result.rowCount === 1;
   }
 }
 

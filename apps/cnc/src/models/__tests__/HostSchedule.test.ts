@@ -72,6 +72,7 @@ describe('HostScheduleModel', () => {
   });
 
   it('disables one-time schedules after recording execution attempt', async () => {
+    jest.useFakeTimers({ now: Date.parse('2026-02-15T08:00:00Z') });
     const schedule = await HostScheduleModel.create({
       hostFqn: 'one-shot@home',
       hostName: 'one-shot',
@@ -84,7 +85,10 @@ describe('HostScheduleModel', () => {
     });
 
     const executedAt = '2026-02-15T10:00:00.000Z';
-    const updated = await HostScheduleModel.recordExecutionAttempt(schedule.id, executedAt);
+    const [occurrence] = await HostScheduleModel.listDue(1, executedAt);
+    expect(await HostScheduleModel.claimDueOccurrence(occurrence, executedAt)).toBe(true);
+    expect(await HostScheduleModel.completeOccurrence(occurrence, executedAt)).toBe(true);
+    const updated = await HostScheduleModel.findById(schedule.id);
 
     expect(updated).not.toBeNull();
     expect(updated?.enabled).toBe(false);
@@ -93,6 +97,7 @@ describe('HostScheduleModel', () => {
   });
 
   it('advances recurring schedules to the next trigger after execution attempt', async () => {
+    jest.useFakeTimers({ now: Date.parse('2026-02-15T08:00:00Z') });
     const schedule = await HostScheduleModel.create({
       hostFqn: 'daily@home',
       hostName: 'daily',
@@ -105,7 +110,10 @@ describe('HostScheduleModel', () => {
     });
 
     const executedAt = '2026-02-15T10:00:00.000Z';
-    const updated = await HostScheduleModel.recordExecutionAttempt(schedule.id, executedAt);
+    const [occurrence] = await HostScheduleModel.listDue(1, executedAt);
+    expect(await HostScheduleModel.claimDueOccurrence(occurrence, executedAt)).toBe(true);
+    expect(await HostScheduleModel.completeOccurrence(occurrence, executedAt)).toBe(true);
+    const updated = await HostScheduleModel.findById(schedule.id);
 
     expect(updated).not.toBeNull();
     expect(updated?.enabled).toBe(true);
@@ -241,11 +249,6 @@ describe('HostScheduleModel', () => {
 
     expect(deletedExisting).toBe(true);
     expect(deletedMissing).toBe(false);
-  });
-
-  it('returns null when recording execution attempt for unknown schedule', async () => {
-    const updated = await HostScheduleModel.recordExecutionAttempt('missing-id', '2026-02-20T10:00:00.000Z');
-    expect(updated).toBeNull();
   });
 
   it('supports weekly and weekday/weekend next-trigger calculations', async () => {

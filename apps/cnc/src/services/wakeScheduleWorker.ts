@@ -21,13 +21,22 @@ export async function processDueWakeSchedules(
   params: ProcessDueWakeSchedulesParams,
 ): Promise<number> {
   const dueSchedules = await HostScheduleModel.listDue(params.batchSize ?? 25);
-  if (dueSchedules.length === 0) {
-    return 0;
-  }
-
+  let attempted = 0;
   for (const schedule of dueSchedules) {
     const attemptedAt = new Date().toISOString();
     const correlationId = `schedule:${schedule.id}:${Date.now()}`;
+
+    try {
+      const leaseMs = Math.max(60_000, (params.commandRouter.commandTimeout ?? 0) * 2);
+      if (!(await HostScheduleModel.claimDueOccurrence(schedule, attemptedAt, leaseMs))) continue;
+      attempted += 1;
+    } catch (error) {
+      logger.error('Failed to claim wake schedule occurrence', {
+        scheduleId: schedule.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      continue;
+    }
 
     try {
       if (!schedule.targetNodeId) {
@@ -35,6 +44,7 @@ export async function processDueWakeSchedules(
       }
       await params.commandRouter.routeWakeCommand(schedule.hostFqn, {
         correlationId,
+        idempotencyKey: `schedule:${schedule.id}:${schedule.nextTrigger}`,
         expectedTarget: { nodeId: schedule.targetNodeId, mac: schedule.hostMac },
       });
       logger.info('Wake schedule executed', {
@@ -52,18 +62,16 @@ export async function processDueWakeSchedules(
     }
 
     try {
-      await HostScheduleModel.recordExecutionAttempt(schedule.id, attemptedAt);
+      await HostScheduleModel.completeOccurrence(schedule, attemptedAt);
     } catch (error) {
-      logger.error('Failed to record wake schedule execution attempt', {
+      logger.error('Failed to complete wake schedule occurrence', {
         scheduleId: schedule.id,
-        hostFqn: schedule.hostFqn,
-        attemptedAt,
-        error,
+        error: error instanceof Error ? error.message : String(error),
       });
     }
   }
 
-  return dueSchedules.length;
+  return attempted;
 }
 
 export function startWakeScheduleWorker(params: StartWakeScheduleWorkerParams): void {
