@@ -30,7 +30,13 @@ export async function processDueWakeSchedules(
     const correlationId = `schedule:${schedule.id}:${Date.now()}`;
 
     try {
-      await params.commandRouter.routeWakeCommand(schedule.hostFqn, { correlationId });
+      if (!schedule.targetNodeId) {
+        throw new Error('Scheduled wake target missing or ambiguous on the original node');
+      }
+      await params.commandRouter.routeWakeCommand(schedule.hostFqn, {
+        correlationId,
+        expectedTarget: { nodeId: schedule.targetNodeId, mac: schedule.hostMac },
+      });
       logger.info('Wake schedule executed', {
         scheduleId: schedule.id,
         hostFqn: schedule.hostFqn,
@@ -41,7 +47,7 @@ export async function processDueWakeSchedules(
         scheduleId: schedule.id,
         hostFqn: schedule.hostFqn,
         correlationId,
-        error,
+        error: error instanceof Error ? error.message : String(error),
       });
     }
 

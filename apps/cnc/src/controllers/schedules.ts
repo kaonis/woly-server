@@ -228,7 +228,7 @@ export class SchedulesController {
         return;
       }
 
-      const schedules = await HostScheduleModel.listByHostFqn(fqn);
+      const schedules = await HostScheduleModel.listByHostFqn(fqn, host.mac);
       res.json({ schedules });
     } catch (error) {
       logger.error('Failed to list host schedules', { fqn: req.params.fqn, error });
@@ -299,6 +299,7 @@ export class SchedulesController {
       const payload = parseResult.data;
       const created = await HostScheduleModel.create({
         hostFqn: fqn,
+        nodeId: host.nodeId,
         hostName: host.name,
         hostMac: host.mac,
         scheduledTime: payload.scheduledTime,

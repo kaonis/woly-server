@@ -5,6 +5,9 @@ import type { HostWakeSchedule, ScheduleFrequency } from '../types';
 interface HostScheduleRow {
   id: string;
   host_fqn: string;
+  current_fqn: string | null;
+  current_name: string | null;
+  target_node_id: string | null;
   host_name: string;
   host_mac: string;
   scheduled_time: string | Date;
@@ -19,6 +22,7 @@ interface HostScheduleRow {
 }
 
 interface CreateHostScheduleInput {
+  nodeId?: string;
   hostFqn: string;
   hostName: string;
   hostMac: string;
@@ -75,6 +79,24 @@ const POSTGRES_CREATE_TABLE = `
   )
 `;
 
+// A legacy schedule has no node_id. Compare the complete @location-node suffix
+// without trying to split hyphens in either location or node ID. Fail closed
+// when more than one host matches. Never fall back to a reused name.
+const SELECT_SCHEDULES = `
+  SELECT s.*, h.fully_qualified_name AS current_fqn, h.name AS current_name,
+         h.node_id AS target_node_id
+  FROM host_wake_schedules s
+  LEFT JOIN aggregated_hosts h ON h.id = (
+    SELECT MIN(candidate.id) FROM aggregated_hosts candidate
+    WHERE candidate.mac = s.host_mac
+      AND (candidate.node_id = s.node_id OR (
+        s.node_id IS NULL AND
+        substr(candidate.fully_qualified_name, length(candidate.name) + 1)
+          = substr(s.host_fqn, length(s.host_name) + 1)
+      ))
+    HAVING COUNT(*) = 1
+  )`;
+
 const CREATE_INDEXES = [
   'CREATE INDEX IF NOT EXISTS idx_host_wake_schedules_host_fqn ON host_wake_schedules(host_fqn)',
   'CREATE INDEX IF NOT EXISTS idx_host_wake_schedules_next_trigger ON host_wake_schedules(next_trigger)',
@@ -95,8 +117,8 @@ function toBoolean(value: boolean | number): boolean {
 function mapRow(row: HostScheduleRow): HostWakeSchedule {
   return {
     id: row.id,
-    hostFqn: row.host_fqn,
-    hostName: row.host_name,
+    hostFqn: row.current_fqn ?? row.host_fqn,
+    hostName: row.current_name ?? row.host_name,
     hostMac: row.host_mac,
     scheduledTime: toIsoString(row.scheduled_time) ?? new Date(row.scheduled_time).toISOString(),
     frequency: row.frequency,
@@ -184,6 +206,25 @@ function computeNextTrigger(
   return null;
 }
 
+async function ensureColumn(name: string, definition: string): Promise<void> {
+  if (isSqlite) {
+    const existing = await db.query(
+      "SELECT name FROM pragma_table_info('host_wake_schedules') WHERE name = $1", [name],
+    );
+    if (existing.rowCount) return;
+  }
+  try {
+    await db.query(`ALTER TABLE host_wake_schedules ADD COLUMN ${isSqlite ? '' : 'IF NOT EXISTS '}${name} ${definition}`);
+  } catch (error) {
+    // Another SQLite worker can add the column between the check and ALTER.
+    if (!isSqlite || !(error instanceof Error && /duplicate column name/i.test(error.message))) throw error;
+  }
+}
+
+interface DueSchedule extends HostWakeSchedule {
+  targetNodeId: string | null;
+}
+
 export class HostScheduleModel {
   private static tableReady: Promise<void> | null = null;
 
@@ -201,6 +242,7 @@ export class HostScheduleModel {
   private static async createTable(): Promise<void> {
     const createTableStatement = isSqlite ? SQLITE_CREATE_TABLE : POSTGRES_CREATE_TABLE;
     await db.query(createTableStatement);
+    await ensureColumn('node_id', 'TEXT');
 
     for (const statement of CREATE_INDEXES) {
       await db.query(statement);
@@ -210,45 +252,34 @@ export class HostScheduleModel {
   static async listAll(options: { enabled?: boolean } = {}): Promise<HostWakeSchedule[]> {
     await this.ensureTable();
 
-    if (options.enabled === undefined) {
-      const result = await db.query<HostScheduleRow>(
-        `SELECT *
-         FROM host_wake_schedules
-         ORDER BY created_at DESC`,
-      );
-      return result.rows.map(mapRow);
-    }
-
+    const { enabled } = options;
     const result = await db.query<HostScheduleRow>(
-      `SELECT *
-       FROM host_wake_schedules
-       WHERE enabled = $1
-       ORDER BY created_at DESC`,
-      [isSqlite ? (options.enabled ? 1 : 0) : options.enabled],
+      `${SELECT_SCHEDULES}
+       ${enabled === undefined ? '' : 'WHERE s.enabled = $1'}
+       ORDER BY s.created_at DESC`,
+      enabled === undefined ? [] : [isSqlite ? Number(enabled) : enabled],
     );
-
     return result.rows.map(mapRow);
   }
 
-  static async listByHostFqn(hostFqn: string): Promise<HostWakeSchedule[]> {
+  static async listByHostFqn(hostFqn: string, hostMac?: string): Promise<HostWakeSchedule[]> {
     await this.ensureTable();
     const result = await db.query<HostScheduleRow>(
-      `SELECT *
-       FROM host_wake_schedules
-       WHERE host_fqn = $1
-       ORDER BY created_at DESC`,
-      [hostFqn],
+      `${SELECT_SCHEDULES}
+       WHERE COALESCE(h.fully_qualified_name, s.host_fqn) = $1
+       ${hostMac ? 'AND h.mac = $2' : ''}
+       ORDER BY s.created_at DESC`,
+      hostMac ? [hostFqn, hostMac] : [hostFqn],
     );
 
     return result.rows.map(mapRow);
   }
 
-  static async listDue(limit = 25, nowIso = new Date().toISOString()): Promise<HostWakeSchedule[]> {
+  static async listDue(limit = 25, nowIso = new Date().toISOString()): Promise<DueSchedule[]> {
     await this.ensureTable();
     const enabledPredicate = isSqlite ? 'enabled = 1' : 'enabled = true';
     const result = await db.query<HostScheduleRow>(
-      `SELECT *
-       FROM host_wake_schedules
+      `${SELECT_SCHEDULES}
        WHERE ${enabledPredicate}
          AND next_trigger IS NOT NULL
          AND next_trigger <= $1
@@ -257,13 +288,13 @@ export class HostScheduleModel {
       [nowIso, limit],
     );
 
-    return result.rows.map(mapRow);
+    return result.rows.map((row) => ({ ...mapRow(row), targetNodeId: row.target_node_id }));
   }
 
   static async findById(id: string): Promise<HostWakeSchedule | null> {
     await this.ensureTable();
     const result = await db.query<HostScheduleRow>(
-      'SELECT * FROM host_wake_schedules WHERE id = $1',
+      `${SELECT_SCHEDULES} WHERE s.id = $1`,
       [id],
     );
 
@@ -281,43 +312,24 @@ export class HostScheduleModel {
     const frequency = normalizeFrequency(input.frequency);
     const nextTrigger = computeNextTrigger(input.scheduledTime, frequency, input.enabled);
 
-    if (isSqlite) {
-      await db.query(
-        `INSERT INTO host_wake_schedules
-          (id, host_fqn, host_name, host_mac, scheduled_time, frequency, enabled, notify_on_wake, timezone, next_trigger)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [
-          id,
-          input.hostFqn,
-          input.hostName,
-          input.hostMac,
-          input.scheduledTime,
-          frequency,
-          input.enabled ? 1 : 0,
-          input.notifyOnWake ? 1 : 0,
-          input.timezone,
-          nextTrigger,
-        ],
-      );
-    } else {
-      await db.query(
-        `INSERT INTO host_wake_schedules
-          (id, host_fqn, host_name, host_mac, scheduled_time, frequency, enabled, notify_on_wake, timezone, next_trigger)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [
-          id,
-          input.hostFqn,
-          input.hostName,
-          input.hostMac,
-          input.scheduledTime,
-          frequency,
-          input.enabled,
-          input.notifyOnWake,
-          input.timezone,
-          nextTrigger,
-        ],
-      );
-    }
+    await db.query(
+      `INSERT INTO host_wake_schedules
+        (id, host_fqn, host_name, host_mac, scheduled_time, frequency, enabled, notify_on_wake, timezone, next_trigger, node_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        id,
+        input.hostFqn,
+        input.hostName,
+        input.hostMac,
+        input.scheduledTime,
+        frequency,
+        isSqlite ? Number(input.enabled) : input.enabled,
+        isSqlite ? Number(input.notifyOnWake) : input.notifyOnWake,
+        input.timezone,
+        nextTrigger,
+        input.nodeId ?? null,
+      ],
+    );
 
     const created = await this.findById(id);
     if (!created) {

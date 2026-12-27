@@ -57,6 +57,7 @@ describe('wakeScheduleWorker', () => {
       {
         id: 'schedule-1',
         hostFqn: 'office@home',
+        targetNodeId: 'node-1',
         hostName: 'office',
         hostMac: '00:11:22:33:44:55',
         scheduledTime: '2026-02-16T09:00:00.000Z',
@@ -70,6 +71,7 @@ describe('wakeScheduleWorker', () => {
       {
         id: 'schedule-2',
         hostFqn: 'lab@home',
+        targetNodeId: 'node-1',
         hostName: 'lab',
         hostMac: 'AA:BB:CC:DD:EE:FF',
         scheduledTime: '2026-02-16T10:00:00.000Z',
@@ -107,6 +109,7 @@ describe('wakeScheduleWorker', () => {
       {
         id: 'schedule-1',
         hostFqn: 'office@home',
+        targetNodeId: 'node-1',
         hostName: 'office',
         hostMac: '00:11:22:33:44:55',
         scheduledTime: '2026-02-16T09:00:00.000Z',
