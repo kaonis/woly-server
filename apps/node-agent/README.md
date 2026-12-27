@@ -303,6 +303,27 @@ CLOUDFLARE_TUNNEL_TOKEN=# required when TUNNEL_MODE=cloudflare
 NODE_PUBLIC_URL=        # optional override for non-cloudflare public URLs
 ```
 
+### Reserved hosts when ARP is empty
+
+Leave `WOL_RESERVED_HOSTS` unset to disable this fallback. For a known host with
+a fixed address or DHCP reservation, set the following in the agent's `.env`
+and restart the agent. Substitute the host's saved primary MAC and IPv4 address.
+
+```bash
+WOL_RESERVED_HOSTS='[{"mac":"02:00:00:00:00:01","ip":"192.0.2.10"}]'
+```
+
+Only an empty ARP result triggers these individual pings, even when
+`USE_PING_VALIDATION=false`. The agent skips missing or mismatched records.
+A reply refreshes `lastSeen` and reports the host awake. A failed ping leaves
+the saved status and timestamp unchanged. The agent reports the host asleep
+only after the usual `NODE_HOST_STALE_AFTER_MS` threshold (15 minutes by default).
+Ping cannot establish MAC identity,
+so remove a reservation before reassigning its IP. Use unique addresses and
+six two-digit MAC octets separated by colons or hyphens. Invalid entries stop
+startup. Loopback, multicast, reserved class E and addresses ending in `.255`
+are excluded.
+
 ### Cloudflare Tunnel Setup (Zero Port-Forwarding)
 
 Use this when you want C&C command routing through a Cloudflare public endpoint for the node-agent.
