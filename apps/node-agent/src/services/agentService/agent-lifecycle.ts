@@ -1064,7 +1064,7 @@ export class AgentService extends EventEmitter {
       const verifyOptions = verify ?? null;
       if (verifyOptions) {
         const startedAt = new Date().toISOString();
-        this.scheduleWakeVerification(commandId, hostName, host?.ip ?? null, verifyOptions, startedAt);
+        this.scheduleWakeVerification(commandId, hostName, targetMac, verifyOptions, startedAt);
       }
 
       const wakeVerification: WakeVerificationResult | undefined = verifyOptions
@@ -1092,7 +1092,7 @@ export class AgentService extends EventEmitter {
   private scheduleWakeVerification(
     commandId: string,
     hostName: string,
-    hostIp: string | null,
+    targetMac: string,
     options: { timeoutMs: number; pollIntervalMs: number },
     startedAt: string,
   ): void {
@@ -1121,7 +1121,7 @@ export class AgentService extends EventEmitter {
     this.activeWakeVerifications.set(commandId, { timer: safetyTimer });
 
     // Fire-and-forget async loop
-    void this.runWakeVerificationLoop(commandId, hostName, hostIp, {
+    void this.runWakeVerificationLoop(commandId, hostName, targetMac, {
       timeoutMs,
       pollIntervalMs,
       startedAt,
@@ -1138,7 +1138,7 @@ export class AgentService extends EventEmitter {
   private async runWakeVerificationLoop(
     commandId: string,
     hostName: string,
-    hostIp: string | null,
+    targetMac: string,
     opts: { timeoutMs: number; pollIntervalMs: number; startedAt: string },
   ): Promise<void> {
     const { timeoutMs, pollIntervalMs, startedAt } = opts;
@@ -1173,21 +1173,15 @@ export class AgentService extends EventEmitter {
       attempts += 1;
 
       try {
-        // Check 1: Is the host already marked awake in local DB?
-        if (this.hostDb) {
-          const host = await this.hostDb.getHost(hostName);
-          if (host?.status === 'awake') {
-            logger.info('Wake verification confirmed via database', { commandId, hostName, attempts });
-            sendResult('confirmed', 'arp');
-            return;
-          }
-          // Use the host's IP if we didn't have one originally
-          if (!hostIp && host?.ip) {
-            hostIp = host.ip;
-          }
+        // Resolve the target again because its name and IP can change between polls.
+        const host = await this.hostDb?.getHostByMAC(targetMac);
+        if (host?.status === 'awake') {
+          logger.info('Wake verification confirmed via database', { commandId, hostName, attempts });
+          sendResult('confirmed', 'arp');
+          return;
         }
 
-        // Check 2: Active ping probe
+        const hostIp = host?.ip;
         if (hostIp) {
           const alive = await networkDiscovery.isHostAlive(hostIp);
           if (alive) {

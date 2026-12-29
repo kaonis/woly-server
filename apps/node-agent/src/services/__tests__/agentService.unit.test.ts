@@ -202,6 +202,40 @@ describe('AgentService command handlers', () => {
     expect(wakeOnLan.wake).toHaveBeenCalledWith(sampleHost.mac, { port: 9 }, expect.any(Function));
   });
 
+  it('verifies the commanded MAC when another awake host has taken the queued name', async () => {
+    hostDbMock.getHost.mockResolvedValue({
+      ...sampleHost,
+      mac: '00:11:22:33:44:55',
+      ip: '192.168.1.101',
+    });
+    hostDbMock.getHostByMAC.mockResolvedValue({ ...sampleHost, name: 'renamed', status: 'asleep' });
+
+    await ((service as unknown) as {
+      handleWakeCommand: (command: unknown) => Promise<void>;
+    }).handleWakeCommand({
+      type: 'wake',
+      commandId: 'cmd-verify-reused-name',
+      data: {
+        hostName: sampleHost.name,
+        mac: sampleHost.mac,
+        verify: { timeoutMs: 1_000, pollIntervalMs: 500 },
+      },
+    });
+    await flushAsyncTasks();
+
+    expect(networkDiscovery.isHostAlive).toHaveBeenCalledTimes(1);
+    expect(networkDiscovery.isHostAlive).toHaveBeenCalledWith(sampleHost.ip);
+    expect(mockCncClient.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'command-result',
+        data: expect.objectContaining({
+          commandId: 'cmd-verify-reused-name',
+          wakeVerification: expect.objectContaining({ status: 'confirmed', source: 'ping' }),
+        }),
+      })
+    );
+  });
+
   it('honors explicit wolPort on wake command payload', async () => {
     hostDbMock.getHost.mockResolvedValueOnce(sampleHost);
 
@@ -1566,16 +1600,16 @@ describe('AgentService command handlers', () => {
         ) => void;
       }, 'sendCommandResult')
       .mockImplementation(() => undefined);
-    hostDbMock.getHost.mockResolvedValueOnce({ ...sampleHost, status: 'awake' });
+    hostDbMock.getHostByMAC.mockResolvedValueOnce({ ...sampleHost, status: 'awake' });
 
     await ((service as unknown) as {
       runWakeVerificationLoop: (
         commandId: string,
         hostName: string,
-        hostIp: string | null,
+        targetMac: string,
         opts: { timeoutMs: number; pollIntervalMs: number; startedAt: string }
       ) => Promise<void>;
-    }).runWakeVerificationLoop('cmd-verify-db', sampleHost.name, null, {
+    }).runWakeVerificationLoop('cmd-verify-db', sampleHost.name, sampleHost.mac, {
       timeoutMs: 200,
       pollIntervalMs: 50,
       startedAt,
@@ -1595,7 +1629,8 @@ describe('AgentService command handlers', () => {
     );
   });
 
-  it('confirms wake verification via ping and learns host ip from database', async () => {
+  it('verifies against the current MAC record and skips a poll when it is missing', async () => {
+    jest.useFakeTimers();
     const startedAt = new Date().toISOString();
     const sendCommandResultSpy = jest
       .spyOn((service as unknown) as {
@@ -1606,27 +1641,36 @@ describe('AgentService command handlers', () => {
         ) => void;
       }, 'sendCommandResult')
       .mockImplementation(() => undefined);
-    hostDbMock.getHost.mockResolvedValueOnce({
-      ...sampleHost,
-      status: 'asleep',
-      ip: sampleHost.ip,
-    });
-    ((networkDiscovery.isHostAlive as unknown) as jest.Mock).mockResolvedValueOnce(true);
+    const changedIp = '192.168.1.102';
+    const asleepHost: Host = { ...sampleHost, status: 'asleep' };
+    hostDbMock.getHostByMAC
+      .mockResolvedValueOnce(asleepHost)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ ...asleepHost, ip: changedIp });
+    ((networkDiscovery.isHostAlive as unknown) as jest.Mock)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
 
-    await ((service as unknown) as {
+    const verification = ((service as unknown) as {
       runWakeVerificationLoop: (
         commandId: string,
         hostName: string,
-        hostIp: string | null,
+        targetMac: string,
         opts: { timeoutMs: number; pollIntervalMs: number; startedAt: string }
       ) => Promise<void>;
-    }).runWakeVerificationLoop('cmd-verify-ping', sampleHost.name, null, {
+    }).runWakeVerificationLoop('cmd-verify-ping', sampleHost.name, sampleHost.mac, {
       timeoutMs: 200,
       pollIntervalMs: 50,
       startedAt,
     });
 
-    expect(networkDiscovery.isHostAlive).toHaveBeenCalledWith(sampleHost.ip);
+    await jest.advanceTimersByTimeAsync(200);
+    await verification;
+
+    expect(hostDbMock.getHostByMAC).toHaveBeenCalledTimes(3);
+    expect(networkDiscovery.isHostAlive).toHaveBeenCalledTimes(2);
+    expect(networkDiscovery.isHostAlive).toHaveBeenNthCalledWith(1, sampleHost.ip);
+    expect(networkDiscovery.isHostAlive).toHaveBeenNthCalledWith(2, changedIp);
     expect(sendCommandResultSpy).toHaveBeenCalledWith(
       'wake',
       'cmd-verify-ping',
@@ -1652,7 +1696,7 @@ describe('AgentService command handlers', () => {
         ) => void;
       }, 'sendCommandResult')
       .mockImplementation(() => undefined);
-    hostDbMock.getHost
+    hostDbMock.getHostByMAC
       .mockRejectedValueOnce('db temporarily unavailable')
       .mockRejectedValueOnce(new Error('db unavailable'))
       .mockResolvedValue({ ...sampleHost, status: 'asleep', ip: sampleHost.ip });
@@ -1662,10 +1706,10 @@ describe('AgentService command handlers', () => {
       runWakeVerificationLoop: (
         commandId: string,
         hostName: string,
-        hostIp: string | null,
+        targetMac: string,
         opts: { timeoutMs: number; pollIntervalMs: number; startedAt: string }
       ) => Promise<void>;
-    }).runWakeVerificationLoop('cmd-verify-timeout', sampleHost.name, sampleHost.ip, {
+    }).runWakeVerificationLoop('cmd-verify-timeout', sampleHost.name, sampleHost.mac, {
       timeoutMs: 60,
       pollIntervalMs: 20,
       startedAt,
@@ -1702,14 +1746,14 @@ describe('AgentService command handlers', () => {
       scheduleWakeVerification: (
         commandId: string,
         hostName: string,
-        hostIp: string | null,
+        targetMac: string,
         options: { timeoutMs: number; pollIntervalMs: number },
         startedAt: string
       ) => void;
     }).scheduleWakeVerification(
       'cmd-verify-dup',
       sampleHost.name,
-      sampleHost.ip,
+      sampleHost.mac,
       { timeoutMs: 1_500, pollIntervalMs: 500 },
       new Date().toISOString(),
     );
@@ -1733,14 +1777,14 @@ describe('AgentService command handlers', () => {
       scheduleWakeVerification: (
         commandId: string,
         hostName: string,
-        hostIp: string | null,
+        targetMac: string,
         options: { timeoutMs: number; pollIntervalMs: number },
         startedAt: string
       ) => void;
     }).scheduleWakeVerification(
       'cmd-verify-cleanup',
       sampleHost.name,
-      sampleHost.ip,
+      sampleHost.mac,
       { timeoutMs: 1_500, pollIntervalMs: 500 },
       new Date().toISOString(),
     );
