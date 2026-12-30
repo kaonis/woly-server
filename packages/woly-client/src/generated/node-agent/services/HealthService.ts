@@ -1,25 +1,19 @@
-/* generated using openapi-typescript-codegen -- do not edit */
-/* istanbul ignore file */
-/* tslint:disable */
-/* eslint-disable */
-import type { HealthCheck } from '../models/HealthCheck';
+// Generated from the OpenAPI spec. Do not edit.
+import type { paths } from '../schema';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
-import { request as __request } from '../core/request';
+import { request } from '../core/request';
+
 export class HealthService {
-    /**
-     * Health check endpoint
-     * Returns the current health status of the WoLy backend service
-     * @returns HealthCheck Service is healthy
-     * @throws ApiError
-     */
-    public static getHealth(): CancelablePromise<HealthCheck> {
-        return __request(OpenAPI, {
-            method: 'GET',
-            url: '/health',
-            errors: {
-                503: `Service is degraded (database issues)`,
-            },
-        });
-    }
+  /**
+   * Health check endpoint
+   * Returns the current health status of the WoLy backend service
+   */
+  public static getHealth(): CancelablePromise<paths["/health"]["get"]["responses"][200]["content"]["application/json"]> {
+    return request(OpenAPI, {
+      method: "GET",
+      url: "/health",
+      errors: { 503: "Service is degraded (database issues)" },
+    });
+  }
 }

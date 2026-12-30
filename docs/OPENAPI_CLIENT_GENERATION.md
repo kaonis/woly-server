@@ -22,11 +22,15 @@ npm run client:generate
 # Full package build (generation + tsc)
 npm run client:build
 
-# Verify external-consumer compile compatibility
+# Verify external-consumer types and client runtime behavior
 npm run client:consumer-typecheck
 ```
 
-`packages/woly-client/build` is reproducible and always regenerates specs and client source before compilation.
+The build regenerates the specs and sources, clears `dist`, and compiles the package.
+[openapi-typescript](https://openapi-ts.dev/) generates the schema and operation
+types. The package's compatibility layer generates the existing service classes
+and retains the per-API `OpenAPI` configuration, `CancelablePromise`, and
+`ApiError` behavior.
 
 ## Publishing
 
@@ -43,7 +47,7 @@ npm run client:publish
 ```
 
 The local publish script runs `client:consumer-typecheck` first, which rebuilds
-the package and verifies the external-consumer compile fixture before publish.
+the package and verifies the consumer compile and runtime fixtures before publish.
 
 ## Mobile App Consumption
 
