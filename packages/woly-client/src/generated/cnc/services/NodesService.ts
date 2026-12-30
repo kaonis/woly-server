@@ -1,86 +1,45 @@
-/* generated using openapi-typescript-codegen -- do not edit */
-/* istanbul ignore file */
-/* tslint:disable */
-/* eslint-disable */
-import type { Node } from '../models/Node';
-import type { NodesResponse } from '../models/NodesResponse';
+// Generated from the OpenAPI spec. Do not edit.
+import type { paths } from '../schema';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
-import { request as __request } from '../core/request';
+import { request } from '../core/request';
+
 export class NodesService {
-    /**
-     * List all nodes
-     * Retrieve a list of all registered nodes with connection status
-     * @returns NodesResponse List of nodes
-     * @throws ApiError
-     */
-    public static getApiNodes(): CancelablePromise<NodesResponse> {
-        return __request(OpenAPI, {
-            method: 'GET',
-            url: '/api/nodes',
-            errors: {
-                401: `Missing or invalid authentication`,
-                403: `Authenticated but not authorized for this operation`,
-                500: `Internal server error`,
-            },
-        });
-    }
-    /**
-     * Get node by ID
-     * Retrieve detailed information about a specific node
-     * @param id The node ID
-     * @returns Node Node found
-     * @throws ApiError
-     */
-    public static getApiNodes1(
-        id: string,
-    ): CancelablePromise<Node> {
-        return __request(OpenAPI, {
-            method: 'GET',
-            url: '/api/nodes/{id}',
-            path: {
-                'id': id,
-            },
-            errors: {
-                401: `Missing or invalid authentication`,
-                403: `Authenticated but not authorized for this operation`,
-                404: `Resource not found`,
-                500: `Internal server error`,
-            },
-        });
-    }
-    /**
-     * Check node health
-     * Get detailed health status of a specific node
-     * @param id The node ID
-     * @returns any Node health status
-     * @throws ApiError
-     */
-    public static getApiNodesHealth(
-        id: string,
-    ): CancelablePromise<{
-        nodeId?: string;
-        status?: 'online' | 'offline';
-        connected?: boolean;
-        lastHeartbeat?: string;
-        /**
-         * Milliseconds since last heartbeat
-         */
-        timeSinceHeartbeat?: number;
-        healthy?: boolean;
-    }> {
-        return __request(OpenAPI, {
-            method: 'GET',
-            url: '/api/nodes/{id}/health',
-            path: {
-                'id': id,
-            },
-            errors: {
-                401: `Missing or invalid authentication`,
-                403: `Authenticated but not authorized for this operation`,
-                404: `Resource not found`,
-                500: `Internal server error`,
-            },
-        });
-    }
+  /**
+   * List all nodes
+   * Retrieve a list of all registered nodes with connection status
+   */
+  public static getApiNodes(): CancelablePromise<paths["/api/nodes"]["get"]["responses"][200]["content"]["application/json"]> {
+    return request(OpenAPI, {
+      method: "GET",
+      url: "/api/nodes",
+      errors: { 401: "Missing or invalid authentication", 403: "Authenticated but not authorized for this operation", 500: "Internal server error" },
+    });
+  }
+
+  /**
+   * Get node by ID
+   * Retrieve detailed information about a specific node
+   */
+  public static getApiNodes1(id: Required<NonNullable<paths["/api/nodes/{id}"]["get"]["parameters"]["path"]>>["id"]): CancelablePromise<paths["/api/nodes/{id}"]["get"]["responses"][200]["content"]["application/json"]> {
+    return request(OpenAPI, {
+      method: "GET",
+      url: "/api/nodes/{id}",
+      path: { ["id"]: id },
+      errors: { 401: "Missing or invalid authentication", 403: "Authenticated but not authorized for this operation", 404: "Resource not found", 500: "Internal server error" },
+    });
+  }
+
+  /**
+   * Check node health
+   * Get detailed health status of a specific node
+   */
+  public static getApiNodesHealth(id: Required<NonNullable<paths["/api/nodes/{id}/health"]["get"]["parameters"]["path"]>>["id"]): CancelablePromise<paths["/api/nodes/{id}/health"]["get"]["responses"][200]["content"]["application/json"]> {
+    return request(OpenAPI, {
+      method: "GET",
+      url: "/api/nodes/{id}/health",
+      path: { ["id"]: id },
+      errors: { 401: "Missing or invalid authentication", 403: "Authenticated but not authorized for this operation", 404: "Resource not found", 500: "Internal server error" },
+    });
+  }
 }

@@ -1,7 +1,4 @@
-/* generated using openapi-typescript-codegen -- do not edit */
-/* istanbul ignore file */
-/* tslint:disable */
-/* eslint-disable */
+/* Compatibility runtime retained from the original client (see THIRD_PARTY_NOTICES.md). */
 import { ApiError } from './ApiError';
 import type { ApiRequestOptions } from './ApiRequestOptions';
 import type { ApiResult } from './ApiResult';
@@ -42,7 +39,6 @@ export const base64 = (str: string): string => {
     try {
         return btoa(str);
     } catch (err) {
-        // @ts-ignore
         return Buffer.from(str).toString('base64');
     }
 };
@@ -87,7 +83,7 @@ const getUrl = (config: OpenAPIConfig, options: ApiRequestOptions): string => {
     const path = options.url
         .replace('{api-version}', config.VERSION)
         .replace(/{(.*?)}/g, (substring: string, group: string) => {
-            if (options.path?.hasOwnProperty(group)) {
+            if (options.path && Object.hasOwn(options.path, group)) {
                 return encoder(String(options.path[group]));
             }
             return substring;

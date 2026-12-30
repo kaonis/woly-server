@@ -1,7 +1,4 @@
-/* generated using openapi-typescript-codegen -- do not edit */
-/* istanbul ignore file */
-/* tslint:disable */
-/* eslint-disable */
+/* Compatibility runtime retained from the original client (see THIRD_PARTY_NOTICES.md). */
 export type ApiResult = {
     readonly url: string;
     readonly ok: boolean;

@@ -144,3 +144,11 @@ void deleteSchedulePromise;
 void nodeAgentHealthPromise;
 void nodeAgentMergeMacPromise;
 void nodeAgentUnmergeMacPromise;
+
+const cncHealth: CncApi.HealthCheck = { metrics: { commands: { accepted: 42 } } };
+const nodeHealth: NodeAgentApi.HealthCheck = { telemetry: { reconnects: 2 } };
+const adminStats: CncApi.SystemStats = { observability: { healthy: true } };
+
+void cncHealth;
+void nodeHealth;
+void adminStats;

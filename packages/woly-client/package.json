@@ -8,7 +8,8 @@
   "files": [
     "dist",
     "openapi",
-    "README.md"
+    "README.md",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "exports": {
     ".": {
@@ -20,12 +21,12 @@
     "generate:specs": "npm run openapi:export -w @woly-server/cnc -- ../../packages/woly-client/openapi/cnc.json && npm run openapi:export -w @woly-server/node-agent -- ../../packages/woly-client/openapi/node-agent.json",
     "generate:client": "node scripts/generate-clients.mjs",
     "generate": "npm run generate:specs && npm run generate:client",
-    "build": "npm run generate && tsc",
+    "build": "npm run generate && node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
     "lint": "eslint src/index.ts --max-warnings=0",
-    "test": "node -e \"console.log('No tests in @kaonis/woly-client')\"",
+    "test": "npm run test:consumer-typecheck",
     "test:ci": "npm run test",
     "typecheck": "tsc --noEmit",
-    "test:consumer-typecheck": "npm run build && tsc -p fixtures/app-consumer/tsconfig.json"
+    "test:consumer-typecheck": "npm run build && tsc -p fixtures/app-consumer/tsconfig.json && node --test fixtures/app-consumer/runtime.test.cjs"
   },
   "repository": {
     "type": "git",
@@ -36,7 +37,7 @@
     "access": "public"
   },
   "devDependencies": {
-    "openapi-typescript-codegen": "^0.30.0",
+    "openapi-typescript": "7.13.0",
     "typescript": "^5.9.3"
   }
 }

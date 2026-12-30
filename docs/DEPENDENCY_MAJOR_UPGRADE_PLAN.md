@@ -18,9 +18,8 @@ major dependency updates:
 - ESLint 10 compatibility watchdog automation
 
 Current active deferrals are tracked in checkpoint updates. As of the 2026-07-05
-maintenance rounds, TypeScript 6, lint-staged 17, commitlint 21, and
-openapi-typescript-codegen 0.31 remain inventory items unless a scoped
-compatibility or security reason is documented.
+maintenance rounds, TypeScript 6, lint-staged 17, and commitlint 21 remain
+inventory items unless a scoped compatibility or security reason is documented.
 
 ## 2. Risk Profile
 
@@ -284,3 +283,11 @@ Issue #144 is complete when:
     high threshold before and after the update.
   - The ESLint 10 watchdog reported current upstream compatibility. Renovate
     PR #398 continues to track the ESLint upgrade.
+
+- OpenAPI client generator replacement:
+  - Replaced `openapi-typescript-codegen` with `openapi-typescript@7.13.0`
+    and kept the existing client API through a compatibility layer.
+  - The full npm audit no longer reports
+    [GHSA-3pr5-x7xf-mg4g](https://github.com/advisories/GHSA-3pr5-x7xf-mg4g).
+    The production audit reports zero findings. The full audit has 18 moderate
+    development findings and zero high or critical findings.
